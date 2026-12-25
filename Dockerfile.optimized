@@ -1,4 +1,4 @@
-# Stage 1: Build
+# Stage 1: Build Java application
 FROM eclipse-temurin:17-jdk AS builder
 
 WORKDIR /app
@@ -7,11 +7,12 @@ COPY HelloWorld.java .
 
 RUN javac HelloWorld.java
 
-# Stage 2: Minimal runtime
+# Stage 2: Distroless runtime
 FROM gcr.io/distroless/java17-debian12:nonroot
 
 WORKDIR /app
 
 COPY --from=builder /app/HelloWorld.class .
 
-CMD ["HelloWorld"]
+# Override the default Distroless entrypoint
+ENTRYPOINT ["java", "-cp", "/app", "HelloWorld"]
