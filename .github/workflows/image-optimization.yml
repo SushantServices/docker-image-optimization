@@ -1,0 +1,100 @@
+name: Docker Image Optimization
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  compare-images:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Build Original Docker Image
+        run: |
+          docker build \
+            -f Dockerfile.original \
+            -t java-original:latest .
+
+      - name: Build Optimized Docker Image
+        run: |
+          docker build \
+            -f Dockerfile.optimized \
+            -t java-optimized:latest .
+
+      - name: Test Original Image
+        run: docker run --rm java-original:latest
+
+      - name: Test Optimized Image
+        run: docker run --rm java-optimized:latest
+
+      - name: Compare Docker Image Sizes
+        run: |
+          ORIGINAL=$(docker image inspect java-original:latest --format='{{.Size}}')
+          OPTIMIZED=$(docker image inspect java-optimized:latest --format='{{.Size}}')
+
+          echo "Original image: $ORIGINAL bytes"
+          echo "Optimized image: $OPTIMIZED bytes"
+
+          awk -v original="$ORIGINAL" -v optimized="$OPTIMIZED" \
+            'BEGIN {
+              reduction = (original - optimized) / original * 100
+              printf "Image size reduction: %.2f%%\n", reduction
+            }'
+
+          docker images java-original
+          docker images java-optimized
+
+      - name: Publish Results to GitHub Summary
+        run: |
+          ORIGINAL=$(docker image inspect java-original:latest --format='{{.Size}}')
+          OPTIMIZED=$(docker image inspect java-optimized:latest --format='{{.Size}}')
+
+          awk -v original="$ORIGINAL" -v optimized="$OPTIMIZED" \
+            'BEGIN {
+              printf "## Docker Image Optimization Results\n\n"
+              printf "| Metric | Result |\n"
+              printf "|---|---:|\n"
+              printf "| Original image | %.2f MiB |\n", original/1048576
+              printf "| Optimized image | %.2f MiB |\n", optimized/1048576
+              printf "| Size reduction | %.2f%% |\n", (original-optimized)/original*100
+            }' >> "$GITHUB_STEP_SUMMARY"
+
+      # Docker Hub Login
+      - name: Login to Docker Hub
+        run: |
+          echo "${{ secrets.DOCKERHUB_TOKEN }}" | \
+          docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" \
+          --password-stdin
+
+      # Tag Original Image
+      - name: Tag Original Image
+        run: |
+          docker tag java-original:latest \
+          ${{ secrets.DOCKERHUB_USERNAME }}/java-original:latest
+
+      # Tag Optimized Image
+      - name: Tag Optimized Image
+        run: |
+          docker tag java-optimized:latest \
+          ${{ secrets.DOCKERHUB_USERNAME }}/java-optimized:latest
+
+      # Push Original Image
+      - name: Push Original Image to Docker Hub
+        run: |
+          docker push \
+          ${{ secrets.DOCKERHUB_USERNAME }}/java-original:latest
+
+      # Push Optimized Image
+      - name: Push Optimized Image to Docker Hub
+        run: |
+          docker push \
+          ${{ secrets.DOCKERHUB_USERNAME }}/java-optimized:latest
+
+      - name: Logout from Docker Hub
+        if: always()
+        run: docker logout
